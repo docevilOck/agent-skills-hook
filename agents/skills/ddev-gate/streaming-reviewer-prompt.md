@@ -114,12 +114,15 @@
 
 ## 输出格式
 
+正文按 `../ddev-code-review/references/report-format.md` 的六段结构输出（偏离清单 / DEV 闭环表 / 影响面评估作为附录接在六段之后）；定级统一用 S0–S3，机读头 `SEV` 按 `C=S0 H=S1 M=S2 L=S3` 映射。
+
 第一行必须是机读头（只允许单一 token，禁止 `pass（附建议）` 这类写法）：
 
 ```
 VERDICT: pass | need-info | blocked
-SEV: C=0 H=<n> M=<n> L=<n>
+SEV: C=<n> H=<n> M=<n> L=<n>
 IMPACT: checked=<n> delta=<n>
+ESCALATE: none | full
 ROUND: <n>/3
 EVIDENCE: repro | static
 

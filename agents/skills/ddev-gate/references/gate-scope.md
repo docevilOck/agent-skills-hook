@@ -79,6 +79,7 @@ deviations:                                  # 执行期偏离（ddev-exec 维�
 |---|---|---|
 | `planned_files` | 是 | M1 判越界与漏改 |
 | `allowed_globs` | 否 | 允许的整目录改动，优先级高于 planned_files |
+| `scope_exclude` | 否 | 路径前缀排除清单（`path` + `reason`），不计入 M1 越界与 P2 delta；用于工作区存在与本计划无关的并发改动时，排除项必须写明理由 |
 | `impact_surface` | 是 | P2 影响面兜底对账基准 |
 | `registration_points` | 是（无则空数组） | M4 注册点核验 |
 | `verification` | 是 | M5 证据新鲜度 |

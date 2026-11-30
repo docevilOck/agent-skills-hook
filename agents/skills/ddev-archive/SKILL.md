@@ -9,27 +9,29 @@ description: 实现 + 调试全部完成后，扫描活跃计划、归档各轮 
 
 **开始时声明：** "正在使用 ddev-archive skill 归档变更。"
 
-## 归档范围：只归档 spec 与 final-spec
+## 归档范围：spec、implementation-notes、final-spec、report
 
-**只归档两种文档：**
+**归档保留四类：**
 
-1. **spec** — 各轮迭代的原始 spec 文档（设计意图记录）
-2. **final-spec.md** — 综合所有 spec 生成的最终代码事实设计
+1. **spec/** — 各轮迭代的原始 spec 文档（设计意图记录）
+2. **implementation-notes.md** — 实现决策与审查记录，审查结论写在其 `## 审查记录` 章节
+3. **final-spec.md** — 综合所有 spec 生成的最终代码事实设计
+4. **report/** — 真机自测报告（`device-test-report.md`、`test-cases.md` 等），由 `ddev-device-test` 产出；无自测则不存在
 
 **不归档，归档完成后直接删除**（原计划目录不保留任何残留）：
 
 - `detail/`（结构体/数据流设计）
 - `exec_plans/`、`task_plan.md`（实现/任务计划）
-- `implementation-notes.md`（实现决策记录）
 - `progress.md`（执行日志）
-- 其他非 spec 文档
+- `findings/`
+- 其他非上述四类且非 `archive-notes.md` 的文档
 
 ## ⚠️ 执行文档存放位置（硬性规范）
 
 **`progress.md` / `implementation-notes.md` / `task_plan.md` / `exec_plans/` 等执行文档必须写在对应计划目录下**（`docs/plans/YY-MM-DD_<topic>/`），禁止写仓库根目录、`docs/` 或其他与计划无关的位置。
 
 - 若发现执行文档落在计划目录之外（如仓库根目录 `progress.md`），视为放错位置，归档时一并纠正（`git mv` 到对应计划目录，无对应计划则删除，不保留孤儿文档）。
-- 归档时这些执行文档随计划目录一并删除，不迁移进 `archive/`。
+- 归档时 `progress.md`、`task_plan.md`、`exec_plans/`、`findings/` 随计划目录一并删除，不迁移进 `archive/`；`implementation-notes.md` 属归档保留项，随 spec 一起迁入。
 
 ## 何时使用
 
@@ -53,7 +55,9 @@ docs/plans/archive/<YYYY>/<MM>/<YY-MM-DD_topic>/
 ├── spec/                        ← 各轮迭代的 spec 文档（原文件名保留）
 │   ├── <topic>.md               ← 初始 spec
 │   └── <topic>-iter1.md         ← 迭代 spec（同名冲突时加序号前缀）
+├── implementation-notes.md      ← 实现决策 + 审查记录（原样迁移）
 ├── final-spec.md                ← 综合所有 spec 的最终代码事实设计
+├── report/                      ← 真机自测报告（可选，ddev-device-test 产出）
 └── archive-notes.md             ← 可选，归档说明
 ```
 
@@ -63,7 +67,7 @@ docs/plans/archive/<YYYY>/<MM>/<YY-MM-DD_topic>/
 - 例：`docs/plans/archive/2026/09/26-09-14_p1-usb-adb-config-race/`
 - `archive/` 根下只允许 `<YYYY>/` 一级容器，禁止把计划目录平铺在 `archive/` 根下。
 - 多个迭代 spec 同名时，按时间顺序加 `01_` / `02_` / `0N_` 前缀
-- **只归档 spec 文档**；原计划目录中非 spec 文档（detail/exec_plans/task_plan/implementation-notes/progress）在归档完成后删除，空目录随计划目录一并清理
+- **归档四类**：spec/、implementation-notes.md、final-spec.md、report/（有则保留）；其余执行文档（detail/exec_plans/task_plan/progress/findings）在归档完成后删除，空目录随计划目录一并清理
 
 ## 流程
 
@@ -91,7 +95,7 @@ docs/plans/archive/<YYYY>/<MM>/<YY-MM-DD_topic>/
 - Delta Summary 表、模块边界图、联动修改清单
 - 涉及的关键数据结构 / 流程（供 final-spec 综合）
 
-不读取、不依赖非 spec 文档（detail/exec_plans/task_plan/implementation-notes/progress）。
+不读取、不依赖 detail/exec_plans/task_plan/progress 等过程文档；implementation-notes 仅随档迁移、不读取。
 
 ### 第四步：生成 final-spec.md
 
@@ -183,15 +187,15 @@ docs/plans/archive/<YYYY>/<MM>/<YY-MM-DD_topic>/final-spec.md
    - **必须使用 `git mv`**，不要用 `mv` 或 `cp + rm`，否则 git 会丢失文件历史
    - 例：`git mv docs/plans/26-08-05_xxx/spec/xxx.md docs/plans/archive/2026/08/26-08-05_xxx/spec/xxx.md`
    - 同名冲突时按迭代顺序加 `01_` / `02_` 前缀
-3. 将 `final-spec.md`（和可选的 `archive-notes.md`）写入归档根目录 `<YYYY>/<MM>/<YY-MM-DD_topic>/`，`git add` 暂存
+3. 将 `implementation-notes.md`、`final-spec.md`、原计划目录下已有的 `report/`（和可选的 `archive-notes.md`）迁到归档根目录 `<YYYY>/<MM>/<YY-MM-DD_topic>/`：已跟踪文件用 `git mv`，未跟踪文件用 `mv`，随后 `git add` 暂存。`ddev-device-test` 直接写入归档路径的 `report/` 不用再搬
 
 ### ⚠️ 门禁：归档完成后必须删除原计划目录
 
 **原计划目录清理是归档流程的强制终点，不可省略、不可保留"等确认"残留。**
 
-4. **删除非 spec 文档**：spec 全部 `git mv` 移走后，原计划目录剩余的 detail/、exec_plans/、task_plan.md、implementation-notes.md、progress.md 等不再保留。删除前确认其核心内容已被 final-spec 覆盖（尤其 implementation-notes 中的决策记录），已跟踪文件用 `git rm`，未跟踪文件直接 `rm`
+4. **删除执行期文档**：spec 与 implementation-notes.md 迁走后，原计划目录剩余的 detail/、exec_plans/、task_plan.md、progress.md、findings/ 不再保留。删除前确认 detail/exec_plans 的核心内容已被 final-spec 覆盖，已跟踪文件用 `git rm`，未跟踪文件直接 `rm`
 5. **清理原计划目录**：剩余文件全部删除后，原计划目录已空，连同其空子目录一并删除
-6. **验证清理结果**：`git status` 确认原计划目录路径下已无任何残留（删除全部变为 staged `D`，spec 变为 staged `R`），归档目录只剩 spec + final-spec（+ archive-notes），且路径为 `archive/<YYYY>/<MM>/<YY-MM-DD_topic>/`（年四位、月两位，无平铺）。若原计划目录仍存在非空内容、或归档路径未按年/月分层，视为门禁未通过，回到第 4-5 步修正
+6. **验证清理结果**：跑 `python3 -I -X utf8 .claude/skills/ddev-archive/scripts/check_archive.py <归档项目录>`，退出码必须为 0（单条严格模式，不受基线豁免）。脚本会从归档项路径反推所属归档根，prttech_app 等子项目归档无需额外参数；全量巡检用 `--all`（默认仓库根），覆盖子项目根时加 `--archive-root <根>` 或 `--discover`（无基线的根按 WARN 报告，需 `--strict` 才计失败；基线用 `--emit-baseline --archive-root <根>` 生成）；再用 `git status` 确认原计划目录路径下已无残留（删除变为 staged `D`，spec 变为 staged `R`）。脚本非 0、或原计划目录仍有非空内容，视为门禁未通过，回到第 4-5 步修正
 
 > 归档结束后工作区不得残留：原计划目录本身、其中任何文档、或散落在仓库根目录的执行文档。
 
@@ -205,11 +209,13 @@ docs/plans/archive/<YYYY>/<MM>/<YY-MM-DD_topic>/final-spec.md
 > 归档日期：YYYY-MM-DD
 
 ## 归档范围
-- spec：各轮迭代 spec 文档
+- spec/：各轮迭代 spec 文档
+- implementation-notes.md：实现决策与审查记录
 - final-spec.md：最终代码事实设计
+- report/：真机自测报告（有则保留）
 
 ## 已删除内容
-- [原计划目录中删除的非 spec 文档及删除原因，如"实现细节已被 final-spec 综合，无长期参考价值"]
+- [删除的 detail / exec_plans / task_plan / progress / findings 及原因]
 
 ## 未决项
 - [Open Questions 中仍未解决的问题]
@@ -251,6 +257,6 @@ docs/plans/archive/<YYYY>/<MM>/<YY-MM-DD_topic>/final-spec.md
 4. **最终架构图**：是否反映实际代码的模块边界和调用关系（而非某轮 spec 的复制）？
 5. **数据结构一致性**：final-spec.md 中的结构体/枚举是否与 `.h` 中的实际定义一致？
 6. **图规范**：所有图是否通过 ddev-diagram 门禁？
-7. **只归档 spec 且按年/月分层**：归档目录是否为 `archive/<YYYY>/<MM>/<YY-MM-DD_topic>/`（年四位、月两位，无平铺）？目录中是否只有 spec + final-spec（+ archive-notes）？非 spec 文档是否已删除、原计划目录是否已清理干净（含空子目录）？
+7. **归档四类且按年/月分层**：`check_archive.py <归档项目录>` 是否 exit 0？归档目录是否为 `archive/<YYYY>/<MM>/<YY-MM-DD_topic>/`（年四位、月两位，无平铺），且只含 spec/ + implementation-notes.md + final-spec.md + report/（可选）+ archive-notes.md（可选）？原计划目录是否已清理干净（含空子目录）？
 8. **Debug bug 完整**：每个调试发现的 bug 是否有症状/根因/修复三要素？
 9. **执行文档位置**：`progress.md` 等执行文档是否只存在于对应计划目录？仓库根目录或其他位置是否有孤儿执行文档（如有，已纠正或删除）？

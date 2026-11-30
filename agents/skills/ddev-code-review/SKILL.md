@@ -48,16 +48,18 @@ description: ddev-gate 合并代码评审中的代码质量维度，覆盖安全
 - **可维护性（Maintainability）** —— 耦合（用 grep 调用点搜索交叉核对）、内聚、可测试性、硬编码配置
 
 ### 阶段 4：报告
-带严重程度分级的结构化输出，含 file:line 证据、具体修复建议与是否批准的建议。
+带严重程度分级的结构化输出，含 file:line 证据与具体修复建议；结论按 `references/report-format.md` 的 pass / blocked / need-info。
 
 ## 严重程度分级
 
-| 严重级别 | 含义 | 处置 |
-|----------|------|------|
-| **CRITICAL** | 安全漏洞、数据丢失、崩溃 | 合并前必须修复 |
-| **HIGH** | Bug、严重代码异味、性能回退 | 合并前应当修复 |
-| **MEDIUM** | 小问题、技术债 | 尽量修复 |
-| **LOW** | 风格、吹毛求疵、建议 | 酌情考虑修复 |
+finding 按 S0–S3 定级，机读头 `SEV` 按 `C=S0 H=S1 M=S2 L=S3` 映射。定级含义、证据等级与结论影响见 `references/report-format.md` 第 2 节。
+
+| 定级 | 含义 | 映射 | 对结论的影响 |
+|---|---|---|---|
+| S0 | 安全漏洞、数据丢失、崩溃 | C | 阻断 |
+| S1 | 功能错误、资源泄漏、竞态、掉电丢数据、可移植性破坏 | H | 阻断或需信息 |
+| S2 | 可维护性/容错缺失、有风险的规范违反、测试缺口 | M | 评论，不阻断 |
+| S3 | 风格、吹毛求疵 | L | 不阻断 |
 
 ## 委派给 code-reviewer agent
 
@@ -74,41 +76,12 @@ PHASE 2 — Structural Impact Analysis (MANDATORY, FIRST): Before reading any so
   - grep -rn <changed-file> — reverse lookup: who references it
   - read — open affected call sites and function bodies; list files needing review
 PHASE 3 — Deep Review: Check security, quality, performance, best practices, maintainability.
-PHASE 4 — Report: Structured output (see Output Format below).
+PHASE 4 — Report: 按 `references/report-format.md` 第 6 节输出（机读头 + 六段正文）。
 ```
 
 ## 输出格式
 
-每次审查必须以如下结构结尾：
-
-```
-CODE REVIEW REPORT
-==================
-
-Files Reviewed: <N>
-Total Issues: <N>
-
-CRITICAL (<N>)
---------------
-<#> file:line
-   Issue: <description>
-   Risk: <impact>
-   Fix: <concrete solution>
-
-HIGH (<N>)
-----------
-...
-
-MEDIUM (<N>)
-------------
-...
-
-LOW (<N>)
----------
-...
-
-RECOMMENDATION: APPROVE | REQUEST CHANGES | COMMENT
-```
+报告按 `references/report-format.md` 输出：机读头 + 六段正文（审查结论 / Findings / 待确认问题 / 已抑制 / 范围外风险 / 已检查维度）。结论只允许 `pass`、`blocked`、`need-info` 三个单 token；S0/S1 的 finding 必配问题示意图。本 skill 不自带报告骨架，但**独立触发时负责把审查结果落成报告文件**（位置见格式源第 8 节）；gate 内由主 agent 汇总落盘，审查 subagent 一律只回传文本。
 
 ## 审查清单
 
@@ -141,16 +114,19 @@ RECOMMENDATION: APPROVE | REQUEST CHANGES | COMMENT
 - [ ] 关键路径有测试
 - [ ] 无注释掉的代码
 
-## 批准标准
+## 结论判定
 
-**APPROVE** —— 无 CRITICAL 或 HIGH 问题，仅有小改进
-**REQUEST CHANGES** —— 存在 CRITICAL 或 HIGH 问题
-**COMMENT** —— 仅 LOW/MEDIUM 问题，无阻塞性顾虑
+判定细节见 `references/report-format.md` 第 3 节。
+
+- `blocked`：存在 S0，或 S1 且必须修
+- S1 但缺输入无法判定修复范围时给 `need-info`
+- `need-info`：缺输入、缺范围或缺验证证据，无法完成判定
+- `pass`：仅 S2/S3；风格类不计入结论，`style_ratio` 上限 0.25
 
 ## 最佳实践
 
 - **尽早审查** —— 在问题叠加前就抓住
 - **经常审查** —— 小批量、高频的审查优于一次性大审查
-- **先处理 CRITICAL/HIGH** —— 立即修复安全问题和 bug
+- **先处理 S0/S1** —— 立即修复安全问题和 bug
 - **考虑上下文** —— 有些"问题"可能是刻意的取舍
 - **从审查中学习** —— 用反馈改进编码习惯

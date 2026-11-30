@@ -14,26 +14,29 @@ description: 在当前会话里按已写好的实现计划顺序执行任务时�
 - 已经有明确的实现计划文档
 - 现在要按计划直接落地，而不是继续做规划
 - 任务之间有顺序依赖，适合同一会话连续推进
-- 不需要为每个任务单独派发新的实现子代理
 
 ## 流程
 
-### 第零步：建立 goal（默认动作）
+### 第零步：建立 goal（按执行形态分流）
 
-开始执行前先建 goal，把「按计划实现 → 收尾门禁 pass」整体作为目标，靠 goal 的自动续跑把任务跑完，不靠单轮对话硬撑：
+**单人形态**：开始执行前建 goal，把「按计划实现 → 收尾门禁 pass」整体作为目标，靠 goal 的自动续跑把任务跑完，不靠单轮对话硬撑：
 
 1. `create_goal`：objective 写成本次计划的可验证完成态（如「按 <计划路径> 完成实现，并通过 ddev-gate 双审查 pass」）
 2. 会话 resume / fork 后 goal 会解除武装：用户说「继续」时先用 `update_goal` 的 `resume` 重新武装，否则自动续跑不会启动
 3. 只有收尾门禁真的通过、或用户叫停时才 `complete`；单轮做不完不构成 `blocked`
 
+**团队形态**：不建 goal。状态源为任务板，Lead 用 `wait_agent` 等 teammate 交回结果。goal 的续跑语义与「Lead 等 teammate」互相空转——goal 每轮自启一次，而 teammate 未必在当轮交回，双状态源只会重复推进。
+
 **派发 subagent 必须阻塞式（硬性）**
 
-goal 只靠当前轮推进，后台 subagent 不推进它，只会让 goal 空转烧轮次：
+本条约束 subagent 派发，与团队形态的 teammate 等待是两套语义，不互相替代。goal 只靠当前轮推进，后台 subagent 不推进它（该理由适用于单人形态）：
 
 - 一律阻塞式派发（`run_in_background: false`），拿到结果再继续
 - 要并行多个 subagent（如 ddev-gate 的两个审查）时，在**同一条消息**里发出多个阻塞调用——它们仍然并发执行，但结果都回到本轮回合
 - 已后台派发的，立即在同一轮内用 `job_output`（`wait: true`）收口，不要跨轮等通知
 - 禁止「后台派发 subagent → 本轮结束 → 下一轮空转等待」这种写法
+
+**subagent 与 teammate 的等待语义不同**：subagent 走阻塞式派发，结果回到本回合；teammate 走任务板 `claim` / `complete`，Lead 用 `wait_agent` 或完成通知收口。两者不可互替——不能用 `wait_agent` 等 subagent，也不能用阻塞式派发代替对 teammate 的收齐确认。
 
 ### 第一步：读取并审查计划
 
@@ -57,15 +60,47 @@ goal 只靠当前轮推进，后台 subagent 不推进它，只会让 goal 空�
 
 - spec、final-spec.md、`docs/architecture/`
 
-**归档时会被删除的执行期文档不纳入审查范围**，也不为它们补文档、写 findings 或产出审查结论：
+**执行期文档不纳入审查范围**，也不为它们补文档、写 findings 或产出审查结论：
 
-- `detail/`、`exec_plans/`、`task_plan.md`、`implementation-notes.md`、`progress.md`、`findings/`
+- `detail/`、`exec_plans/`、`task_plan.md`、`progress.md`、`findings/` —— 归档时删除
+- `implementation-notes.md` —— 归档时保留，但它是过程记录（决策 / 偏离 / backlog），同样不作审查对象
 
-这些文档只作过程输入使用（例如 gate 读取 Deviations / Open Questions），归档时随计划目录一并删除，不值得投入审查成本。需要拿它们对照设计时读取仍然允许——本条限制的是**审查对象与审查产出**，不是读取。
+这些文档只作过程输入使用（例如 gate 读取 Deviations / Open Questions），不值得投入审查成本。需要拿它们对照设计时读取仍然允许——本条限制的是**审查对象与审查产出**，不是读取。
 
-### 第二步：按顺序串行执行
+### 两种执行形态
 
-所有任务在主会话中逐个串行执行，不派发子代理：
+读完计划、建完 `task_plan.md` 之后判定一次，结果写进本轮说明，执行过程中不切换形态：
+
+- **单人形态**：主 agent 在当前会话逐个串行执行全部任务。
+- **团队形态**：Lead 在任务板建卡并派发 teammate，由 teammate 认领执行。
+
+判定为团队形态需同时满足：
+
+1. 独立子任务 ≥ 3
+2. 存在先后依赖或多写域并行
+3. 任务之间不涉及同一批文件
+
+条件 3 是反向闸：任务落在同一批文件时拆卡只会相互覆盖，退回单人串行。
+
+> 与 `AGENTS.md` 的关系：那边是「满足任一条即开板」的粗筛，本节在其之上加合取约束——达到开板规模但任务集中在一批文件时，仍走单人。
+
+> 开板条件、Lead / Teammate 分工、CAS 与 `write_scopes` 语义见全局指令 `AGENTS.md`「三、Execution → 复杂任务分配（Team）」（会话已注入），本节不重复。
+
+### 团队模式执行
+
+Lead 在计划的任务定义之上建卡派员：
+
+- 卡 `subject` 取任务 N 的标题，`blocked_by` 取任务的「依赖」栏
+- 卡 `write_scopes` 取任务的「文件」表，与计划目录 `gate-scope.yaml:planned_files` 同源，不另立文件口径
+- 卡描述带本任务的验收命令与必读文档路径，使 teammate 无需回读整份计划
+
+**写者归属**：`task_plan.md` 与 `gate-scope.yaml` 由 Lead 独占写，teammate 只读；`progress.md` 与 `implementation-notes.md` 由 owner 按任务分段追加，同一文件的追加按卡的 `blocked_by` 顺序串行，或由 Lead 在收口时合并，避免并发覆盖。
+
+**teammate 执行要求**：认领、开工、完工走 `team_task_get` → `claim` → `complete`（CAS 带当前 revision）。改文件前仍须按第二步第 3 步（读取目标文件当前内容）执行。
+
+### 第二步：按顺序执行
+
+按上节判定的执行形态推进任务。单人形态由主 agent 逐个串行执行；团队形态由 Lead 建卡后派发 teammate 认领执行：
 
 1. 标记任务为 `in_progress`
 2. 先阅读该任务引用的文档和图，确认输入、输出、状态、接口与流程约束
@@ -100,6 +135,8 @@ goal 只靠当前轮推进，后台 subagent 不推进它，只会让 goal 空�
 - 不得在 ddev-gate 双审查 pass 之前宣称完成
 - 不得以"用户没要求"为由省略验收——ddev-gate 是本流程的强制终结点，不是可选项
 
+**团队形态前置条件：** 进入 `ddev-gate` 前必须用 `team_task_list` 确认无未完成卡。未收齐时明确报告「未完成」，不得替 teammate 总结结论，也不得进入 gate 结论输出。
+
 **默认收尾顺序：**
 
 1. 用 `verification-before-completion` 补齐最终结论所需的验证证据
@@ -107,7 +144,7 @@ goal 只靠当前轮推进，后台 subagent 不推进它，只会让 goal 空�
    - 一致性审查：只核对代码与 spec/detail/architecture 文档规划的架构是否一致（模块边界、接口、依赖方向、状态归属、数据流/流程骨架）
    - 代码评审：合并编码规范、代码质量、注释完整性、清理项识别（原 `ddev-clean` 职责）四个维度
 3. 一致性审查报出的架构偏离：能修正的修正到一致；无法修正或决定不修正的，写入 `implementation-notes.md` 的 Deviations（偏离点、理由、影响范围），由审查确认已记录
-4. 代码评审报出的阻塞项（CRITICAL/HIGH）、缺失注释与计划/文档术语泄漏：按其清单修复补齐；可清理项按 `ddev-clean` 的 regression-tests-first、最小 diff、最小作用域规则处理
+4. 代码评审报出的阻塞项（S0/S1）、缺失注释与计划/文档术语泄漏：按其清单修复补齐；可清理项按 `ddev-clean` 的 regression-tests-first、最小 diff、最小作用域规则处理
 5. 只要本轮发生过任何代码修改（清理或修复），必须让 gate 基于最终代码重新并行派发两个审查做只读复审
 6. 如果 `ddev-gate` 返回 `blocked`，主 agent 必须先修改，再重新进入 `ddev-gate`
 7. 如果 `ddev-gate` 返回 `need-info`，主 agent 必须先补齐缺失输入、范围或验证证据，再重新进入 `ddev-gate`
@@ -159,8 +196,11 @@ goal 只靠当前轮推进，后台 subagent 不推进它，只会让 goal 空�
 - 清理或修复改了代码，却不重新跑 `ddev-gate` 的并行复审
 - 未经用户明确同意就在 `main` / `master` 上开始实现
 - 把 `task_plan.md` / `progress.md` / `implementation-notes.md` 写到计划目录之外的仓库根目录或其他位置（见「执行文档存放位置」硬性规范）
-- 后台派发 subagent，然后跨轮空转等待，白烧 goal 轮次
-- 把归档时会被删除的执行期文档（detail / exec_plans / task_plan / implementation-notes / progress / findings）当审查对象
+- 后台派发 subagent，然后跨轮空转等待，白烧轮次（单人形态即 goal 续跑轮次）
+- 把执行期文档（detail / exec_plans / task_plan / progress / findings，以及归档保留但仍是过程记录的 implementation-notes）当审查对象
+- 团队形态下留下无人认领的卡
+- teammate 改动越过其卡上的 `write_scopes` 范围却不登记 Deviations
+- 在 teammate 未交回结果前替其总结结论或直接进入 gate
 
 ## planning-with-files 状态追踪
 
@@ -172,17 +212,17 @@ goal 只靠当前轮推进，后台 subagent 不推进它，只会让 goal 空�
 
 - 计划目录不存在时，先 `mkdir -p docs/plans/YY-MM-DD_<topic>/` 再创建文件。
 - 若误写到仓库根目录或其他位置，立即 `git mv` 纠正到对应计划目录，不得保留孤儿执行文档。
-- 与下游 `ddev-archive` 约定一致：归档时这些执行文档随计划目录一并删除，不迁移进 `archive/`（见 ddev-archive「执行文档存放位置」规范）。
+- 与下游 `ddev-archive` 约定一致：`progress.md` / `task_plan.md` / `exec_plans/` / `findings/` 随计划目录一并删除；`implementation-notes.md` 随 spec 迁入归档（见 ddev-archive「执行文档存放位置」规范）。
 
 ### 文件职责
 
-| 文件 | 位置（均在对应计划目录 `docs/plans/YY-MM-DD_<topic>/` 下） | 用途 | 何时创建 |
-|------|------|------|---------|
-| `task_plan.md` | 计划目录根 | 任务追踪：从 exec plan 提取 Task N 生成 checkbox 列表 + Errors 表 | 第一步完成后自动创建 |
-| `progress.md` | 计划目录根 | 执行日志：每任务完成后记录产出和验证结果 | 首次写入时创建 |
-| `implementation-notes.md` | 计划目录根 | 实现笔记：每任务完成后按 4 维度记录 AI 推理过程 | 首次任务完成后自动创建 |
-| `findings/` | 计划目录下 `findings/` | 上游设计决策（由 ddev-spec/detail/doc-review 写入，本阶段只读） | 已存在 |
-| `gate-scope.yaml` | 计划目录根 | 改动面清单：计划文件表 + 实际改动 + 注册点 + 验证证据 + Deviations（`DEV-ID`） | 由 ddev-plan 生成；第一步读取，执行中维护 |
+| 文件 | 位置（均在对应计划目录 `docs/plans/YY-MM-DD_<topic>/` 下） | 用途 | 何时创建 | 团队形态写者 |
+|------|------|------|---------|------|
+| `task_plan.md` | 计划目录根 | 任务追踪：从 exec plan 提取 Task N 生成 checkbox 列表 + Errors 表 | 第一步完成后自动创建 | Lead 独占 |
+| `progress.md` | 计划目录根 | 执行日志：每任务完成后记录产出和验证结果 | 首次写入时创建 | owner 按任务追加 |
+| `implementation-notes.md` | 计划目录根 | 实现笔记：每任务完成后按 4 维度记录 AI 推理过程 | 首次任务完成后自动创建 | owner 按任务追加 |
+| `findings/` | 计划目录下 `findings/` | 上游设计决策（由 ddev-spec/detail/doc-review 写入，本阶段只读） | 已存在 | Lead 持读，执行期不写 |
+| `gate-scope.yaml` | 计划目录根 | 改动面清单：计划文件表 + 实际改动 + 注册点 + 验证证据 + Deviations（`DEV-ID`） | 由 ddev-plan 生成；第一步读取，执行中维护 | Lead 独占 |
 
 ### 第一步后：创建 task_plan.md
 

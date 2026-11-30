@@ -36,7 +36,7 @@ grep -nE '^[[:space:]]*//[[:space:]]*[A-Za-z_].*[;{()]' <FILES>
 grep -nE '^[[:space:]]*extern[[:space:]].*\(' <FILES> | grep '\.c:'
 ```
 
-判定：`@file`/`@brief` 缺失 = 机械 HIGH（修完再派发）；其余只进 backlog。
+判定：`@file`/`@brief` 缺失 = 机械 S1（修完再派发）；其余只进 backlog。
 
 ## M3 卫生项（不阻塞派发，进 backlog）
 

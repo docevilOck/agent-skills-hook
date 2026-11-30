@@ -80,6 +80,32 @@ module_status_t module_encode(const input_t *in, uint8_t *out, size_t out_cap, s
 - **禁止在主循环和 ISR 中同时写同一个非原子变量**，即使"看起来不会冲突"。
 - 多核/RTOS 场景：任务间共享资源用互斥锁，ISR 与任务间用关中断 + 无锁单向队列。
 
+### 固件生命周期
+
+寄存器、DMA、中断、掉电、看门狗、参数存储与通信帧这一层的 47 条规则见 `references/firmware-rules.md`；其中 `STD-*` 两条约束小核侧同类封装优先。只在小核侧与大核驱动层适用；大核 Linux 用户态业务代码不套用寄存器 / DMA / 中断类规则。
+
+必须先落地的五条：
+
+- 寄存器访问用 volatile，置位/清位走原子操作，读-改-写不可被打断
+- ISR 只清标志 + 搬数据，业务下沉；不在 ISR 里阻塞、打印、分配
+- DMA 缓冲区按 cache line 对齐，生命周期覆盖整次传输，传输前后维护 cache
+- 小核侧已有 `prt_malloc`/`prt_free` 封装，禁止直接调 `malloc`/`free`
+- 掉电/欠压必须检测并进安全态，关键数据原子保存
+- 日志分级可裁剪，ISR 与高频路径禁止阻塞日志
+
+### 大核应用层（Linux 用户态）
+
+A7 用户态的 43 条规则见 `references/linux-app-rules.md`，覆盖线程与锁、资源生命周期、LVGL 线程亲和、日志可观测、跨核共享内存、媒体缓冲、错误返回与构建开关。与固件规则互补：那份管寄存器/DMA/中断，这份管用户态并发与生命周期。
+
+必须先落地的六条：
+
+- **工程已有替代封装的函数必须走封装，禁止直接调用标准库同名函数**（malloc/free、strcpy/strcat、sprintf、fopen/fread 等；现行封装表见 `prttech_app/docs/architecture/stdlib-wrappers.md`）
+- 新增线程统一走 `prt_os_thread_creat`，不新增裸 `pthread_create`
+- 锁等待必须带超时并写降级路径（现状 15 处无限等待）
+- LVGL 对象只在 UI 线程操作，跨线程用 `prt_nav_go` / `prt_msg_post` 投递
+- 加日志前确认 `prt_dbg*` 在目标构建未被定义为空
+- 共享内存布局与 FIFO 命令变更必须同步架构总览
+
 ### 栈与静态内存
 
 - **大数组不放栈**：超过 256 字节的数组/缓冲区默认放静态区（`static`）或堆，不放函数局部栈。
@@ -390,10 +416,32 @@ static int module_parse(const char *s)
 
 审查覆盖范围：C 编码规范 + 代码质量（安全、架构性能、死代码/重复）。同一个代码评审 subagent 还会加载 `ddev-comment-gen`（注释）和 `ddev-clean`（清理项识别，只出清单），最终合并成一份结论。C 项目的 ddev-gate 不再单独调用 `ddev-code-review`，也不再有独立的 c-pro 阶段。
 
-## 进度记录
+## 产出方式
 
-当本 skill 被 ddev-exec 或 ddev-gate 工作流调用时，审查完成后须将结果写入项目根目录的 `progress.md`：
+本 skill 有三种角色，落盘规则不同：
 
-- 审查通过：记录"c-pro 审查通过"，附通过项数/总项数
-- 审查阻塞：记录"c-pro 审查发现 N 个阻塞项"，逐项列出文件:行号 + 问题描述
-- 写到最后一次执行日志后，追加时间戳和审查结论
+- **编码角色**（正常写 / 改代码）：照常产出代码文件；本 skill 的规范只约束代码本身，不涉及审查产物。
+- **审查角色**（收到 `reviewer-prompt.md` 派发的只读审查）：不写任何文件（报告 / notes / progress），只回传文本。派发方要用 `git status` 判定本轮代码未被改动，审查期间落盘会破坏这个判定。
+- **主 agent 自查**（用户直接要求按本 skill 检查）：结论由主 agent 按 `../ddev-code-review/references/report-format.md` 第 8 节落盘，不受审查角色约束。
+
+结论呈现（仅审查角色）：
+
+- 通过：正文第 1 段写 `结论：pass`，附通过项数 / 总项数
+- 阻塞：正文第 1 段写 `结论：blocked`，逐项给文件:行号 + 问题描述
+- 缺输入：`结论：need-info` 并写明缺什么
+
+### 进度记录
+
+审查完成后，主 agent 必须记录 c-pro 结论，内容三选一：
+
+- 通过：记「c-pro 审查通过」，附通过项数 / 总项数
+- 阻塞：记「c-pro 审查发现 N 个阻塞项」，逐项列出文件:行号 + 问题描述
+- 缺输入：记「c-pro 审查 need-info」+ 缺什么
+
+记录按轮次分小节，带时间戳。
+
+落盘位置按角色：
+
+- 审查角色（只读）不写盘，由主 agent 汇总写入 `docs/plans/<工作项>/implementation-notes.md` 的 `## 审查记录` 章节（`progress.md` 归档时会被删除，不作为审查记录的落点）
+- 独立触发且无计划目录时，写入 `docs/report/<YY-MM-DD>_code-review.md`
+- **禁止写仓库根目录的 `progress.md`**（执行文档必须落在对应计划目录下）
