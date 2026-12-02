@@ -32,6 +32,19 @@ grep -nE '阶段|迁移|本轮|本次|版本演进|方案|TODO|FIXME' <FILES>
 grep -nE '#if[[:space:]]+0' <FILES>
 grep -nE '^[[:space:]]*//[[:space:]]*[A-Za-z_].*[;{()]' <FILES>
 
+# 悬空注释：行首 /**< 无被注释对象
+grep -nE '^[[:space:]]*/\*\*<' <FILES>
+
+# 悬空注释：注释块后紧跟 } / #endif / 文件尾，无代码对象
+awk 'function flush(){ if (pending) print FILENAME ":" pendln ": DANGLING 注释块后无代码对象"; pending=0 }
+     FNR==1 { flush(); inblk=0 }
+     { if ($0 ~ /^[[:space:]]*\/\*\*</) next
+       if (inblk) { if ($0 ~ /\*\//) { inblk=0; pending=1; pendln=start } next }
+       if ($0 ~ /^[[:space:]]*\/\*/) { start=FNR; if ($0 ~ /\*\//) { pending=1; pendln=start } else inblk=1; next }
+       if ($0 ~ /^[[:space:]]*$/) next
+       if (pending) { if ($0 ~ /^[[:space:]]*(\}|#endif)/) print FILENAME ":" pendln ": DANGLING 注释块后无代码对象"; pending=0 } }
+     END { flush() }' <FILES>
+
 # 定义处冗余 extern（.c 文件）
 grep -nE '^[[:space:]]*extern[[:space:]].*\(' <FILES> | grep '\.c:'
 ```
