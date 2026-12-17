@@ -192,16 +192,9 @@ description: 在代码实现完成后、准备结束任务或进入发布前使�
 
 **默认 goal 与阻塞式派发（硬性）**
 
-- **单人形态**：进入本 skill 前先 `create_goal`，objective 写成本轮改动的可验证完成态（如「<本轮改动> 通过 ddev-gate 双审查 pass」）；会话 resume / fork 后 goal 会解除武装，用户说「继续」时先 `update_goal` 的 `resume` 重新武装
-- **团队形态**：不建 goal。任务板是状态源，Lead 用 `wait_agent` 等 teammate 交回结果；建 goal 会与等待形成双状态源，使 goal 每轮空转。本形态下 `ddev-exec` 同样未建 goal，两处口径一致
-- 形态沿用 `ddev-exec` 本轮判定的结果；无判定记录（如单独触发本 skill）时按单人形态处理
+- 进入本 skill 前先 `create_goal`：objective 写成本轮改动的可验证完成态（如「<本轮改动> 通过 ddev-gate 双审查 pass」）；会话 resume / fork 后 goal 会解除武装，用户说「继续」时先 `update_goal` 的 `resume` 重新武装
 - 所有审查 subagent（streaming 的 A / B、compact 整合、清理）一律**阻塞式派发**，不要放到后台运行：goal 只靠当前轮推进，后台派发会让 goal 跨轮空转、白烧续跑轮次
 - 同一轮要多个 subagent 时，在**同一条消息**里发出多个阻塞调用，一次等齐
-
-**审查 subagent 与 teammate 的区别（团队形态）**
-
-- 审查 subagent 由 Lead 直接派发，不认领任务卡、不经过任务板，也不持有卡上 `write_scopes` 的任何写权。
-- teammate 是写者，不得充当审查者。机械闸与最终结论输出由 Lead 独占执行，理由是审查必须来自独立只读视角。
 
 **提示词裁切规则（硬性）**
 
@@ -219,7 +212,7 @@ description: 在代码实现完成后、准备结束任务或进入发布前使�
 
 **派发后回传校验（硬性）**
 
-- subagent 回传后先校验身份：若它宣称「派发了其它审查」「已认领卡」「已派生 teammate」「修改了文件」「重编了代码」「准备提交/归档」，该轮结论**作废**，不计入门禁证据。
+- subagent 回传后先校验身份：若它宣称「派发了其它审查」「修改了文件」「重编了代码」「准备提交/归档」，该轮结论**作废**，不计入门禁证据。
 - 立即用 `git status` 与文件 mtime 核对工作区是否被真实改动；被改动则视同本轮发生了代码修改，必须基于最终代码重新派发只读复审。
 - 记录中只采纳主 agent 自己派发的审查 id；来源不明的 id 不得作为门禁证据。
 
@@ -288,7 +281,7 @@ description: 在代码实现完成后、准备结束任务或进入发布前使�
 
    **历史 notes 兜底**：早期生成的 `implementation-notes.md` 没有 `影响正确性` 字段。字段缺失时按 `是` 保守处理（即未答则 `blocked`），并在遗留清单中注明"该 notes 未使用分级字段"。
 
-0b. **机械闸（P0）**：按 [references/mech-checks.md](references/mech-checks.md) 跑 M1~M6。团队形态下本步由 Lead 独占执行，不下放给 teammate。
+0b. **机械闸（P0）**：按 [references/mech-checks.md](references/mech-checks.md) 跑 M1~M6。
    - M1 / M4 / M5 / M6 任一 FAIL → 先修，**不派发 subagent**
    - M2 / M3 命中项 → 只作为 B 的输入，不在报告里逐条论述
    - 结果压成 `MECH: M1=.. M2=.. M3=.. M4=.. M5=.. M6=..`，随派发传给 A / B
@@ -305,7 +298,7 @@ description: 在代码实现完成后、准备结束任务或进入发布前使�
    - A 输出 `VERDICT` / `IMPACT` / 架构偏离清单（每项标 **修正** 或 **记录**），并回执 `DEV-ID` 闭环表
    - B 输出 `VERDICT` / `SEV` / `IMPACT` / `ESCALATE`，附行为问题分级、M2 摘要、假修复三态表
    - 两者缺 `IMPACT` 行 → 报告不完整，不得据此给 `pass`
-5. 主 agent 汇总处置（按级别分流，别一次全修）。团队形态下本步与最终结论输出均由 Lead 独占执行，不下放给 teammate：
+5. 主 agent 汇总处置（按级别分流，别一次全修）：
    - **S0 / S1 行为问题 + 注释与代码矛盾**：立即修；每项登记 `DEV-ID`，复审时按 ID 对账（见「Deviations 闭环」）。
    - **S2 / S3**：只进 backlog（`implementation-notes.md` 的 Backlog 段），**不触发复审**，终轮一次性处理。
    - **A 报出的偏离**：可修正的立即修正；无法修正的写入 Deviations，给 `DEV-ID` + 理由 + 影响面 + 复核轮。
